@@ -46,13 +46,47 @@ menu.addEventListener('close', () => {
   menu.querySelector('nav').inert = false;
   if (!document.querySelector('dialog[open]')) opener.focus({ preventScroll: true });
 });
+const dialogTimers = new WeakMap();
+function openDialog(dialog) {
+  clearTimeout(dialogTimers.get(dialog));
+  if (!dialog.open) {
+    dialog.showModal();
+    const page = dialog.querySelector('.collection-dialog__page');
+    if (page) page.scrollTop = 0;
+    // Establish the transparent starting state before starting both transitions.
+    getComputedStyle(dialog).opacity;
+    getComputedStyle(dialog, '::backdrop').opacity;
+  }
+  dialog.setAttribute('data-visible', '');
+}
+function closeDialog(dialog) {
+  if (!dialog.hasAttribute('data-visible')) return;
+  dialog.removeAttribute('data-visible');
+  const duration = parseFloat(getComputedStyle(dialog).transitionDuration) * 1000;
+  if (!duration) return dialog.close();
+  dialogTimers.set(dialog, setTimeout(() => dialog.close(), duration + 50));
+}
+for (const card of [notice, ...detailDialogs]) {
+  function dismiss(event) {
+    event.preventDefault();
+    closeDialog(card);
+  }
+  card.addEventListener('cancel', dismiss);
+  card.addEventListener('submit', dismiss);
+  card.addEventListener('transitionend', event => {
+    if (event.target !== card || event.propertyName !== 'opacity' || event.pseudoElement) return;
+    if (card.hasAttribute('data-visible')) return;
+    clearTimeout(dialogTimers.get(card));
+    card.close();
+  });
+}
 for (const dialog of [menu, notice, ...detailDialogs]) {
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.right &&
         event.clientY >= rect.top && event.clientY <= rect.bottom) return;
-    if (dialog !== menu) return dialog.close();
+    if (dialog !== menu) return closeDialog(dialog);
     const toggle = opener.getBoundingClientRect();
     if (menu.dataset.closing && event.clientX >= toggle.left && event.clientX <= toggle.right &&
         event.clientY >= toggle.top && event.clientY <= toggle.bottom) openMenu();
@@ -69,8 +103,7 @@ document.addEventListener('click', event => {
       event.preventDefault();
       const returnFocus = menu.contains(link) ? opener : link;
       if (returnFocus === opener) closeMenu();
-      dialog.showModal();
-      dialog.querySelector('.collection-dialog__page')?.scrollTo(0, 0);
+      openDialog(dialog);
       dialog.addEventListener('close', () => returnFocus.focus({ preventScroll: true }), { once: true });
     }
     return;
@@ -82,6 +115,6 @@ document.addEventListener('click', event => {
   if (link.hasAttribute('data-release-link')) {
     event.preventDefault();
     notice.querySelector('h2').textContent = link.getAttribute('aria-label') || link.textContent.trim();
-    notice.showModal();
+    openDialog(notice);
   }
 });
